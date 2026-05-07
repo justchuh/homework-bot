@@ -1,5 +1,5 @@
-x = ' '
+x = " "
 if x:
     print(1)
-else: 
+else:
     print(0)
