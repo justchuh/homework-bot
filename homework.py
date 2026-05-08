@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from requests.exceptions import RequestException
 from telebot import TeleBot
 
-from exceptions import APINotFound, HomeworkNotFound, BotNOtFOund
+from exceptions import APINotFound, HomeworkNotFound, BotNotFound
 
 load_dotenv()
 PRACTICUM_TOKEN = os.getenv("PRACTICUM_TOKEN")
@@ -24,14 +24,7 @@ HOMEWORK_VERDICTS = {
     "reviewing": "Работа взята на проверку ревьюером.",
     "rejected": "Работа проверена: у ревьюера есть замечания.",
 }
-logging.basicConfig(
-    format="%(asctime)s %(levelname)s %(message)s",
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.StreamHandler(sys.stdout),
-        logging.StreamHandler(sys.stdout),
-    ],
-)
+
 
 logger = logging.getLogger()
 
@@ -43,11 +36,16 @@ def check_tokens():
     2)токен бота
     3)id chata пользователя
     """
-    all_environment = [PRACTICUM_TOKEN, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID]
-    if all(list(map(lambda x: bool(x), all_environment))):
+    all_environment = {'pacticum_token': PRACTICUM_TOKEN,
+                       'telegramBot_token': TELEGRAM_TOKEN,
+                       'chat_id': TELEGRAM_CHAT_ID,
+                       }
+    isTokenVar = dict(
+        map(lambda x: (x, bool(all_environment.get(x))), all_environment))
+    if all(isTokenVar.values()):
         return True
-    logger.critical("проверьте токе или id чата")
-    raise BotNOtFOund("проверьте токе или id чата")
+    logger.critical(
+        f"проверьте {', '.join([name for name, values in isTokenVar.items() if values])}")
 
 
 def send_message(bot, message):
@@ -55,8 +53,12 @@ def send_message(bot, message):
     Принимает объект бота и сообщение.
     потом отправляет сообщение в user_id
     """
-    bot.send_message(TELEGRAM_CHAT_ID, message)
-    logger.debug("Бот отправил сообщение")
+    try:
+        bot.send_message(TELEGRAM_CHAT_ID, message)
+    except Exception:
+        raise BotNotFound("Не получилось отправить сообщение")
+    else:
+        logger.debug("Бот отправил сообщение")
 
 
 def get_api_answer(timestamp):
@@ -64,25 +66,27 @@ def get_api_answer(timestamp):
     try:
         payload = {"from_date": int(timestamp)}
         response = requests.get(ENDPOINT, params=payload, headers=HEADERS)
+        data = response.json()
     except RequestException:
-        return ""
+        raise APINotFound('Сервис недоступен')
     else:
         if response.status_code == 200:
-            return response.json()
-        elif response.status_code == 400:
-            error = response.get("error")
-            raise APINotFound(error)
-        elif response.status_code == 401:
-            raise APINotFound(response.get("message"))
+            return data
         else:
-            raise APINotFound("Что то пошло не так")
+            raise APINotFound(response.get("error"))
 
 
 def check_response(response):
     """Проверяет соответсвие запроса формату указанном в документации."""
+
     if not isinstance(response, dict):
         raise TypeError("Запрос не в dict формате")
     homeworks = response.get("homeworks")
+    current_date = response.get("current_date")
+    if homeworks is None or current_date is None:
+        raise TypeError("Нет необзодимых ключей")
+    if not isinstance(current_date, int):
+        raise TypeError('current_date is not int')
     if not isinstance(homeworks, list):
         raise TypeError("Ключ homeworks not list")
 
@@ -102,34 +106,38 @@ def parse_status(homework):
 
 def main():
     """Основная логика работы бота."""
-    check_tokens()
-    bot = TeleBot(TELEGRAM_TOKEN)
-    timestamp = int(time.time())
-    back_status = ""
-    response = get_api_answer(timestamp)
-    while True:
-        try:
+    if check_tokens():
+        bot = TeleBot(TELEGRAM_TOKEN)
+        timestamp = int(time.time())
+        back_status = ""
+        while True:
+            try:
 
-            response = get_api_answer(timestamp)
-            check_response(response)
-            homeworks = response.get("homeworks")
-            if len(homeworks) == 0:
-                logger.debug("Пустой список дз")
-            else:
-
-                last_homework = homeworks[-1]
-                homework_status = last_homework.get("status")
-                if back_status == homework_status:
-                    logger.debug("статус домашнего задание не новый")
+                response = get_api_answer(timestamp)
+                check_response(response)
+                homeworks = response.get("homeworks")
+                if len(homeworks) == 0:
+                    logger.debug("Пустой список дз")
                 else:
-                    back_status = homework_status
-                send_message(bot, parse_status(last_homework))
-
-        except Exception as error:
-            message = f"Сбой в работе программы: {error}"
-            logger.error(message)
-        time.sleep(600)
+                    last_homework = homeworks[-1]
+                    homework_status = last_homework.get("status")
+                    if back_status != homework_status:
+                        back_status = homework_status
+                        send_message(bot, parse_status(last_homework))
+            except BotNotFound as error:
+                logger.error(error)
+            except Exception as error:
+                message = f"Сбой в работе программы: {error}"
+                logger.error(message)
+                send_message(message)
+            time.sleep(RETRY_PERIOD)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(
+        format="%(asctime)s %(levelname)s %(message)s %(funcName)s %(lineno)d",
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+        ],
+    )
     main()

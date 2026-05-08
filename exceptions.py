@@ -6,5 +6,5 @@ class HomeworkNotFound(Exception):
     pass
 
 
-class BotNOtFOund(Exception):
+class BotNotFound(Exception):
     pass
