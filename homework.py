@@ -40,13 +40,13 @@ def check_tokens():
                        'telegramBot_token': TELEGRAM_TOKEN,
                        'chat_id': TELEGRAM_CHAT_ID,
                        }
-    isTokenVar = dict(
+    istokenvar = dict(
         map(lambda x: (x, bool(all_environment.get(x))), all_environment))
-    if all(isTokenVar.values()):
+    if all(istokenvar.values()):
         return True
     logger.critical(
         f"проверьте {', '.join([
-            name for name, values in isTokenVar.items() if values])}")
+            name for name, values in istokenvar.items() if values])}")
 
 
 def send_message(bot, message):
