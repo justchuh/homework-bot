@@ -45,7 +45,8 @@ def check_tokens():
     if all(isTokenVar.values()):
         return True
     logger.critical(
-        f"проверьте {', '.join([name for name, values in isTokenVar.items() if values])}")
+        f"проверьте {', '.join([
+            name for name, values in isTokenVar.items() if values])}")
 
 
 def send_message(bot, message):
@@ -78,7 +79,6 @@ def get_api_answer(timestamp):
 
 def check_response(response):
     """Проверяет соответсвие запроса формату указанном в документации."""
-
     if not isinstance(response, dict):
         raise TypeError("Запрос не в dict формате")
     homeworks = response.get("homeworks")
