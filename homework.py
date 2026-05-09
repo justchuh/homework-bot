@@ -6,7 +6,7 @@ import time
 import requests
 from dotenv import load_dotenv
 from requests.exceptions import RequestException
-from telebot import TeleBot
+from telebot import TeleBot, apihelper
 
 from exceptions import APINotFound, HomeworkNotFound, BotNotFound
 
@@ -40,13 +40,12 @@ def check_tokens():
                        'telegramBot_token': TELEGRAM_TOKEN,
                        'chat_id': TELEGRAM_CHAT_ID,
                        }
-    istokenvar = dict(
-        map(lambda x: (x, bool(all_environment.get(x))), all_environment))
-    if all(istokenvar.values()):
+    isnottokenvar = [name for name, values in all_environment.items()
+                     if not values]
+    if len(isnottokenvar) != len(all_environment):
         return True
     logger.critical(
-        f"проверьте {', '.join([
-            name for name, values in istokenvar.items() if values])}")
+        f"проверьте {', '.join(isnottokenvar)}")
 
 
 def send_message(bot, message):
@@ -56,8 +55,8 @@ def send_message(bot, message):
     """
     try:
         bot.send_message(TELEGRAM_CHAT_ID, message)
-    except Exception:
-        raise BotNotFound("Не получилось отправить сообщение")
+    except apihelper.ApiException as error:
+        logger.error(error)
     else:
         logger.debug("Бот отправил сообщение")
 
@@ -68,27 +67,33 @@ def get_api_answer(timestamp):
         payload = {"from_date": int(timestamp)}
         response = requests.get(ENDPOINT, params=payload, headers=HEADERS)
         data = response.json()
-    except RequestException:
-        raise APINotFound('Сервис недоступен')
-    else:
         if response.status_code == 200:
             return data
         else:
             raise APINotFound(response.get("error"))
+    except RequestException:
+        if response.status_code == 400:
+            raise APINotFound("неверный формат даты")
+        elif response.status_code == 401:
+            raise APINotFound(response.get("message"))
 
 
 def check_response(response):
-    """Проверяет соответсвие запроса формату указанном в документации."""
+    """Проверяет соответствие ответа формату, указанном в документации."""
     if not isinstance(response, dict):
         raise TypeError("Запрос не в dict формате")
     homeworks = response.get("homeworks")
     current_date = response.get("current_date")
     if homeworks is None or current_date is None:
-        raise TypeError("Нет необзодимых ключей")
+        keys = {'homeworks': bool(homeworks),
+                'current_date': bool(current_date)}
+        ishavekeys = [name for name, values in keys if not values]
+        message = f'Нет необходимых ключей:{', '.join(ishavekeys)}'
+        raise TypeError(message)
     if not isinstance(current_date, int):
         raise TypeError('current_date is not int')
     if not isinstance(homeworks, list):
-        raise TypeError("Ключ homeworks not list")
+        raise TypeError("key homeworks not list")
 
 
 def parse_status(homework):
@@ -98,10 +103,9 @@ def parse_status(homework):
     """
     homework_name = homework.get("homework_name")
     verdict = HOMEWORK_VERDICTS.get(homework.get("status"))
-    if bool(homework_name) and bool(verdict):
-        return f'Изменился статус проверки работы "{homework_name}". {verdict}'
-    else:
-        raise HomeworkNotFound("where is homework?")
+    if not bool(homework_name) or not bool(verdict):
+        raise HomeworkNotFound("Не получилось достать дз")
+    return f'Изменился статус проверки работы "{homework_name}". {verdict}'
 
 
 def main():
@@ -124,13 +128,18 @@ def main():
                     if back_status != homework_status:
                         back_status = homework_status
                         send_message(bot, parse_status(last_homework))
+            except TypeError as error:
+                logger.error(error)
             except BotNotFound as error:
                 logger.error(error)
-            except Exception as error:
-                message = f"Сбой в работе программы: {error}"
-                logger.error(message)
-                send_message(message)
-            time.sleep(RETRY_PERIOD)
+            except APINotFound as error:
+                logger.error(error)
+                send_message(bot, 'Сервис недоступен')
+            except HomeworkNotFound as error:
+                logger.error(error)
+                send_message(error)
+            finally:
+                time.sleep(RETRY_PERIOD)
 
 
 if __name__ == "__main__":
