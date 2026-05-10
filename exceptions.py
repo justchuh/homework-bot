@@ -5,6 +5,4 @@ class APINotFound(Exception):
 class HomeworkNotFound(Exception):
     pass
 
-
-class BotNotFound(Exception):
-    pass
+print(bool([]))

@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from requests.exceptions import RequestException
 from telebot import TeleBot, apihelper
 
-from exceptions import APINotFound, HomeworkNotFound, BotNotFound
+from exceptions import APINotFound, HomeworkNotFound
 
 load_dotenv()
 PRACTICUM_TOKEN = os.getenv("PRACTICUM_TOKEN")
@@ -72,10 +72,7 @@ def get_api_answer(timestamp):
         else:
             raise APINotFound(response.get("error"))
     except RequestException:
-        if response.status_code == 400:
-            raise APINotFound("неверный формат даты")
-        elif response.status_code == 401:
-            raise APINotFound(response.get("message"))
+        raise APINotFound("неверный формат даты")
 
 
 def check_response(response):
@@ -84,12 +81,14 @@ def check_response(response):
         raise TypeError("Запрос не в dict формате")
     homeworks = response.get("homeworks")
     current_date = response.get("current_date")
-    if homeworks is None or current_date is None:
-        keys = {'homeworks': bool(homeworks),
-                'current_date': bool(current_date)}
-        ishavekeys = [name for name, values in keys if not values]
-        message = f'Нет необходимых ключей:{', '.join(ishavekeys)}'
-        raise TypeError(message)
+    if not homeworks:
+        if len(homeworks) == 0:
+            logger.debug('отсутствие изменения статуса дз')
+            return None
+        else:
+            raise TypeError('В запросе нет ключа homework')
+    if not current_date:
+        logger.error('В запросе нет ключа current_date')
     if not isinstance(current_date, int):
         raise TypeError('current_date is not int')
     if not isinstance(homeworks, list):
@@ -103,8 +102,10 @@ def parse_status(homework):
     """
     homework_name = homework.get("homework_name")
     verdict = HOMEWORK_VERDICTS.get(homework.get("status"))
-    if not bool(homework_name) or not bool(verdict):
-        raise HomeworkNotFound("Не получилось достать дз")
+    if not homework_name:
+        raise HomeworkNotFound("Не получилось получить имя ДЗ")
+    if not verdict:
+        raise HomeworkNotFound("Неизвестное имя статуса ДЗ")
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
 
 
@@ -130,14 +131,11 @@ def main():
                         send_message(bot, parse_status(last_homework))
             except TypeError as error:
                 logger.error(error)
-            except BotNotFound as error:
-                logger.error(error)
-            except APINotFound as error:
-                logger.error(error)
-                send_message(bot, 'Сервис недоступен')
-            except HomeworkNotFound as error:
-                logger.error(error)
                 send_message(error)
+            except (HomeworkNotFound, APINotFound) as error:
+                logger.error(error)
+                # я не понимаю почему 2 раз тут отправляется сообщение
+                send_message(bot, error)
             finally:
                 time.sleep(RETRY_PERIOD)
 
