@@ -104,6 +104,15 @@ def parse_status(homework):
         raise ValueError("Неизвестное имя статуса ДЗ")
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
 
+
+def send_latest_error(bot, error, last_error):
+    """Обрабатывает ошибку и отправляет, если она новая."""
+    if str(error) != str(last_error):
+        last_error = error
+        send_message(bot, str(error))
+    return last_error
+
+
 def main():
     """Основная логика работы бота."""
     if check_tokens():
@@ -128,14 +137,10 @@ def main():
                 logger.error(error)
             except TypeError as error:
                 logger.error(error)
-                if error != last_error:
-                    last_error = error
-                    send_message(bot, error)
+                last_error = send_latest_error(bot, error, last_error)
             except (ValueError, APINotFound) as error:
                 logger.error(error)
-                if error != last_error:
-                    last_error = error
-                    send_message(bot, error)
+                last_error = send_latest_error(bot, error, last_error)
             finally:
                 time.sleep(RETRY_PERIOD)
 
