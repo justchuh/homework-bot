@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from requests.exceptions import RequestException
 from telebot import TeleBot, apihelper
 
-from exceptions import APINotFound, HomeworkNotFound
+from exceptions import APINotFound, NotProblemBut
 
 load_dotenv()
 PRACTICUM_TOKEN = os.getenv("PRACTICUM_TOKEN")
@@ -82,17 +82,13 @@ def check_response(response):
     homeworks = response.get("homeworks")
     current_date = response.get("current_date")
     if not homeworks:
-        if len(homeworks) == 0:
-            logger.debug('отсутствие изменения статуса дз')
-            return None
-        else:
-            raise TypeError('В запросе нет ключа homework')
-    if not current_date:
-        logger.error('В запросе нет ключа current_date')
-    if not isinstance(current_date, int):
-        raise TypeError('current_date is not int')
+        raise TypeError('В запросе нет ключа homework')
     if not isinstance(homeworks, list):
         raise TypeError("key homeworks not list")
+    if not current_date:
+        raise NotProblemBut('Ключ current_date отсутствует')
+    if not isinstance(current_date, int):
+        raise NotProblemBut('current_date is not int')
 
 
 def parse_status(homework):
@@ -103,11 +99,10 @@ def parse_status(homework):
     homework_name = homework.get("homework_name")
     verdict = HOMEWORK_VERDICTS.get(homework.get("status"))
     if not homework_name:
-        raise HomeworkNotFound("Не получилось получить имя ДЗ")
+        raise ValueError("Не получилось получить имя ДЗ")
     if not verdict:
-        raise HomeworkNotFound("Неизвестное имя статуса ДЗ")
+        raise ValueError("Неизвестное имя статуса ДЗ")
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
-
 
 def main():
     """Основная логика работы бота."""
@@ -115,27 +110,32 @@ def main():
         bot = TeleBot(TELEGRAM_TOKEN)
         timestamp = int(time.time())
         back_status = ""
+        last_error = ''
         while True:
             try:
-
                 response = get_api_answer(timestamp)
                 check_response(response)
                 homeworks = response.get("homeworks")
                 if len(homeworks) == 0:
-                    logger.debug("Пустой список дз")
+                    logger.debug('отсутствие изменения статуса дз')
                 else:
                     last_homework = homeworks[-1]
                     homework_status = last_homework.get("status")
                     if back_status != homework_status:
                         back_status = homework_status
                         send_message(bot, parse_status(last_homework))
+            except NotProblemBut as error:
+                logger.error(error)
             except TypeError as error:
                 logger.error(error)
-                send_message(error)
-            except (HomeworkNotFound, APINotFound) as error:
+                if error != last_error:
+                    last_error = error
+                    send_message(bot, error)
+            except (ValueError, APINotFound) as error:
                 logger.error(error)
-                # я не понимаю почему 2 раз тут отправляется сообщение
-                send_message(bot, error)
+                if error != last_error:
+                    last_error = error
+                    send_message(bot, error)
             finally:
                 time.sleep(RETRY_PERIOD)
 

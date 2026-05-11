@@ -2,7 +2,7 @@ class APINotFound(Exception):
     pass
 
 
-class HomeworkNotFound(Exception):
+class NotProblemBut(Exception):
     pass
 
 print(bool([]))
