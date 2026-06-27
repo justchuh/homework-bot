@@ -130,8 +130,7 @@ def main():
                 else:
                     last_homework = homeworks[-1]
                     back_status = send_latest_error(
-                        bot, parse_status(last_homework), back_status,
-                        homework_message_flag=True)
+                        bot, parse_status(last_homework), back_status)
             except ValidationWarning as error:
                 logger.error(error)
             except Exception as error:
