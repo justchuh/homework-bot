@@ -14,7 +14,6 @@ load_dotenv()
 PRACTICUM_TOKEN = os.getenv("PRACTICUM_TOKEN")
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
-ALL_MESSAGE = []
 
 RETRY_PERIOD = 600
 ENDPOINT = "https://practicum.yandex.ru/api/user_api/homework_statuses/"
@@ -37,10 +36,11 @@ def check_tokens():
     2)токен бота
     3)id chata пользователя
     """
-    all_environment = {'pacticum_token': PRACTICUM_TOKEN,
-                       'telegramBot_token': TELEGRAM_TOKEN,
-                       'chat_id': TELEGRAM_CHAT_ID,
-                       }
+    all_environment = {
+        'pacticum_token': PRACTICUM_TOKEN,
+        'telegramBot_token': TELEGRAM_TOKEN,
+        'chat_id': TELEGRAM_CHAT_ID,
+    }
     isnottokenvar = [name for name, values in all_environment.items()
                      if not values]
     if len(isnottokenvar) != len(all_environment):
@@ -106,12 +106,8 @@ def parse_status(homework):
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
 
 
-def send_latest_error(bot, message, last_message, homework_message_flag=False):
+def send_latest_error(bot, message, last_message):
     """Обрабатывает ошибку и отправляет, если она новая."""
-    if homework_message_flag:
-        if str(message) != str(last_message):
-            last_message = message
-            send_message(bot, last_message)
     if str(message) != str(last_message):
         last_message = message
         send_message(bot, str(message))
@@ -126,15 +122,13 @@ def main():
         back_status = ""
         while True:
             try:
-                print('hello')
                 response = get_api_answer(timestamp)
                 check_response(response)
                 homeworks = response.get("homeworks")
                 if len(homeworks) == 0:
-                    logger.debug('отсутствие изменения статуса дз')
+                    logger.debug('отсутствие изменения дз за это время')
                 else:
                     last_homework = homeworks[-1]
-                    homework_status = last_homework.get("status")
                     back_status = send_latest_error(
                         bot, parse_status(last_homework), back_status,
                         homework_message_flag=True)
