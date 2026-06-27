@@ -8,12 +8,13 @@ from dotenv import load_dotenv
 from requests.exceptions import RequestException
 from telebot import TeleBot, apihelper
 
-from exceptions import APINotFound, NotProblemBut
+from exceptions import APINotFound, ValidationWarning
 
 load_dotenv()
 PRACTICUM_TOKEN = os.getenv("PRACTICUM_TOKEN")
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+ALL_MESSAGE = []
 
 RETRY_PERIOD = 600
 ENDPOINT = "https://practicum.yandex.ru/api/user_api/homework_statuses/"
@@ -81,14 +82,14 @@ def check_response(response):
         raise TypeError("Запрос не в dict формате")
     homeworks = response.get("homeworks")
     current_date = response.get("current_date")
-    if not homeworks:
+    if homeworks is None:
         raise TypeError('В запросе нет ключа homework')
     if not isinstance(homeworks, list):
         raise TypeError("key homeworks not list")
     if not current_date:
-        raise NotProblemBut('Ключ current_date отсутствует')
+        raise ValidationWarning('Ключ current_date отсутствует')
     if not isinstance(current_date, int):
-        raise NotProblemBut('current_date is not int')
+        raise ValidationWarning('current_date is not int')
 
 
 def parse_status(homework):
@@ -98,19 +99,23 @@ def parse_status(homework):
     """
     homework_name = homework.get("homework_name")
     verdict = HOMEWORK_VERDICTS.get(homework.get("status"))
-    if not homework_name:
+    if homework_name is None:
         raise ValueError("Не получилось получить имя ДЗ")
-    if not verdict:
+    if verdict is None:
         raise ValueError("Неизвестное имя статуса ДЗ")
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
 
 
-def send_latest_error(bot, error, last_error):
+def send_latest_error(bot, message, last_message, homework_message_flag=False):
     """Обрабатывает ошибку и отправляет, если она новая."""
-    if str(error) != str(last_error):
-        last_error = error
-        send_message(bot, str(error))
-    return last_error
+    if homework_message_flag:
+        if str(message) != str(last_message):
+            last_message = message
+            send_message(bot, last_message)
+    if str(message) != str(last_message):
+        last_message = message
+        send_message(bot, str(message))
+    return last_message
 
 
 def main():
@@ -119,9 +124,9 @@ def main():
         bot = TeleBot(TELEGRAM_TOKEN)
         timestamp = int(time.time())
         back_status = ""
-        last_error = ''
         while True:
             try:
+                print('hello')
                 response = get_api_answer(timestamp)
                 check_response(response)
                 homeworks = response.get("homeworks")
@@ -130,17 +135,14 @@ def main():
                 else:
                     last_homework = homeworks[-1]
                     homework_status = last_homework.get("status")
-                    if back_status != homework_status:
-                        back_status = homework_status
-                        send_message(bot, parse_status(last_homework))
-            except NotProblemBut as error:
+                    back_status = send_latest_error(
+                        bot, parse_status(last_homework), back_status,
+                        homework_message_flag=True)
+            except ValidationWarning as error:
                 logger.error(error)
-            except TypeError as error:
+            except Exception as error:
                 logger.error(error)
-                last_error = send_latest_error(bot, error, last_error)
-            except (ValueError, APINotFound) as error:
-                logger.error(error)
-                last_error = send_latest_error(bot, error, last_error)
+                back_status = send_latest_error(bot, error, back_status)
             finally:
                 time.sleep(RETRY_PERIOD)
 
@@ -152,4 +154,5 @@ if __name__ == "__main__":
             logging.StreamHandler(sys.stdout),
         ],
     )
+
     main()

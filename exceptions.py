@@ -2,7 +2,5 @@ class APINotFound(Exception):
     pass
 
 
-class NotProblemBut(Exception):
+class ValidationWarning(Exception):
     pass
-
-print(bool([]))
